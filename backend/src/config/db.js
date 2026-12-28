@@ -1,7 +1,12 @@
 import mongoose from 'mongoose'
 
-function getSensitiveValues(mongoUri) {
-  const values = [mongoUri, process.env.JWT_SECRET]
+function getSensitiveValues(mongoUri = '') {
+  const environmentSecrets = Object.entries(process.env)
+    .filter(([name, value]) =>
+      value && /(?:SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|API[_-]?KEY|PRIVATE[_-]?KEY)/i.test(name),
+    )
+    .map(([, value]) => value)
+  const values = [mongoUri, ...environmentSecrets]
   const credentials = mongoUri.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#@]+)@/i)?.[1]
 
   if (credentials) {
@@ -37,6 +42,26 @@ function redactConnectionError(value, sensitiveValues) {
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 [REDACTED]')
 }
 
+function getSafeErrorDetails(error) {
+  const sensitiveValues = getSensitiveValues(process.env.MONGO_URI || '')
+  const errorDetails = error && typeof error === 'object' ? error : {}
+  const details = {
+    name: redactConnectionError(errorDetails.name || 'Error', sensitiveValues),
+    message: redactConnectionError(errorDetails.message || error, sensitiveValues),
+  }
+
+  if (errorDetails.code !== undefined && errorDetails.code !== null) {
+    details.code = typeof errorDetails.code === 'number'
+      ? errorDetails.code
+      : redactConnectionError(errorDetails.code, sensitiveValues)
+  }
+  if (errorDetails.stack) {
+    details.stack = redactConnectionError(errorDetails.stack, sensitiveValues)
+  }
+
+  return details
+}
+
 async function connectDB() {
   const { MONGO_URI: mongoUri } = process.env
   if (!mongoUri) {
@@ -47,22 +72,10 @@ async function connectDB() {
     await mongoose.connect(mongoUri)
     console.info('MongoDB connection established.')
   } catch (error) {
-    const sensitiveValues = getSensitiveValues(mongoUri)
-    const errorDetails = error && typeof error === 'object' ? error : {}
-    const safeDetails = {
-      name: redactConnectionError(errorDetails.name || 'Error', sensitiveValues),
-      message: redactConnectionError(errorDetails.message || error, sensitiveValues),
-    }
-
-    if (errorDetails.code !== undefined && errorDetails.code !== null) {
-      safeDetails.code = typeof errorDetails.code === 'number'
-        ? errorDetails.code
-        : redactConnectionError(errorDetails.code, sensitiveValues)
-    }
-
-    console.error('MongoDB connection failed.', safeDetails)
+    console.error('MongoDB connection failed.', getSafeErrorDetails(error))
     throw error
   }
 }
 
+export { getSafeErrorDetails }
 export default connectDB

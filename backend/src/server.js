@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import mongoose from 'mongoose'
 import app from './app.js'
-import connectDB from './config/db.js'
+import connectDB, { getSafeErrorDetails } from './config/db.js'
 
 const port = Number(process.env.PORT) || 5000
 
@@ -22,8 +22,8 @@ async function startServer() {
 
     process.on('SIGINT', () => shutdown('SIGINT'))
     process.on('SIGTERM', () => shutdown('SIGTERM'))
-  } catch {
-    console.error('API startup failed. Fix the configuration and try again.')
+  } catch (error) {
+    console.error('API startup failed.', getSafeErrorDetails(error))
     process.exitCode = 1
   }
 }
